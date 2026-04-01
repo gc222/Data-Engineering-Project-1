@@ -1,0 +1,201 @@
+services:
+  # source database container
+  source_postgres:
+    # latest progres postgres base image
+    image: postgres:15
+    # expose ports on localhost to access the database
+    ports:
+      - "5433:5432"
+    # use specified network 
+    networks:
+      - elt_network
+    environment:
+      POSTGRES_DB: source_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret 
+    # volume for this container which stores and persists data
+    volumes:
+      - ./source_db_init/init.sql:/docker-entrypoint-initdb.d/init.sql
+      
+  # destination database container
+  destination_postgres:
+    # latest progres postgres base image
+    image: postgres:15
+    # expose ports on localhost to access the database
+    ports:
+      - "5434:5432"
+    # use specified network 
+    networks:
+      - elt_network
+    environment:
+      POSTGRES_DB: destination_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret 
+
+  # container to build and run the elt_script - moves data from source to destination db
+  # elt_script:
+  #   build:
+  #     # context is where the directory containing the Dockerfile and elt_script.py
+  #     context: ./elt
+  #     dockerfile: Dockerfile
+  #   # command to run the python file
+  #   command: ["python", "elt_script.py"]
+  #   networks:
+  #     - elt_network
+  #   # this container depends on other containers to run first 
+  #   # both databases need to inialitise first before the elt_script can run
+  #   depends_on:
+  #     - source_postgres
+  #     - destination_postgres
+
+  # define dbt container   
+  # dbt:
+  #   image: ghcr.io/dbt-labs/dbt-postgres:1.4.7
+  #   # command helps docker locate files by pointing the correct locations:
+  #   # profiles-dir i.e., profiles.yml is in /root folder 
+  #   # project-dir i.e. dbt_project.yml is in /dbt folder
+  #   command:
+  #     [
+  #       "run",
+  #       "--profiles-dir", "/root",
+  #       "--project-dir", "/dbt",
+  #       "--full-refresh"
+  #     ]
+  #   networks:
+  #     - elt_network
+  #   # map local volume to the container path
+  #   # note: the path is relative to where docker-compose.yaml is
+  #   volumes:
+  #     - ./custom_postgres:/dbt
+  #     # maps profiles.yml in .dbt to /root of the docker container
+  #     - ~/.dbt:/root
+  #   # must wait for elt_script to run, otherwise there is no data in the destination
+  #   # database to transform on
+  #   depends_on:
+  #     elt_script:
+  #       # must wait until elt_script finishes before the models can start
+  #       # as there is not data yet
+  #       condition: service_completed_successfully
+  #   environment:
+  #     DBT_PROFILE: default
+  #     DBT_TARGET: dev
+
+  # Airflow needs a metadata database to store DAG runs, task states, logs
+  postgres:
+    image: postgres:15
+    networks:
+      - elt_network
+    environment:
+      - POSTGRES_USER=airflow
+      - POSTGRES_PASSWORD=airflow
+      - POSTGRES_DB=airflow
+    # THIS SECTION IS REQUIRED FOR 'service_healthy' TO WORK init-airflow
+    # healthcheck:
+    #   test: ["CMD-SHELL", "pg_isready -U airflow"]
+    #   interval: 10s
+    #   timeout: 10s
+    #   retries: 20        
+    #   start_period: 30s
+
+  # initialise user and database for airflow
+  init-airflow:
+    image: apache/airflow:2.10.5
+    depends_on:
+      - postgres
+    #   postgres:
+    #     condition: service_healthy # Wait for Postgres to be fully READY
+    networks:
+      - elt_network
+    environment:
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+    command: >
+      bash -c "airflow db migrate &&
+               airflow users create --username airflow --password password --firstname John --lastname Doe --role Admin --email admin@example.com"
+
+  # web server service
+  webserver:
+    # builds webserver container using Dockerfile in root
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # user: root
+    # ensures init-airflow and metadata database is initialised first
+    depends_on:
+      init-airflow:
+        condition: service_completed_successfully 
+    networks:
+      - elt_network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # all of the folders and its contents the Airflow will need to orchestrate
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./elt:/opt/airflow/elt
+      # access to dbt_project.yml in custom_progres and the profiles.yml in root
+      - ./custom_postgres:/opt/dbt
+      - ~/.dbt:/root/.dbt
+      # access to the docker network
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - LOAD_EX=n
+      - EXECUTOR=Local
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+      - AIRFLOW_CONN_DESTINATION_POSTGRES=postgres://postgres:secret@destination_postgres:5432/destination_db
+      - AIRFLOW__CORE__FERNET_KEY=plIipb9RU3-3wJ1UNaAtqVNJrqFEks1-dGbJM34EW7U=
+      - AIRFLOW__WEBSERVER__DEFAULT_USER_USERNAME=airflow
+      - AIRFLOW__WEBSERVER__DEFAULT_USER_PASSWORD=password
+      - AIRFLOW_WWW_USER_USERNAME=airflow
+      - AIRFLOW_WWW_USER_PASSWORD=password
+      - AIRFLOW__API__SECRET_KEY=secret # changed from AIRFLOW__WEBSERVER__SECRET_KEY=secret
+      - AIRFLOW__WEBSERVER__SECRET_KEY=secret
+      # - AIRFLOW__WEBSERVER__WORKERS=2  # reduce from 4 to 2
+      # - AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT=300  # increase timeout
+    ports:
+      - "8080:8080"
+    command: webserver 
+    # healthcheck:
+    #   test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+    #   interval: 30s
+    #   timeout: 10s
+    #   retries: 5
+
+  # scheduler - parses DAG files, determines which tasks to run, and submits them 
+  # to the executor
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # user: root
+    depends_on:
+      init-airflow:
+        condition: service_completed_successfully # Waits for 'db migrate' to finish
+    networks:
+      - elt_network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./elt:/opt/airflow/elt
+      # access to dbt_project.yml in custom_progres and the profiles.yml in root
+      - ./custom_postgres:/opt/dbt
+      - ~/.dbt:/root/.dbt
+      # access to the docker network
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - LOAD_EX=n
+      - EXECUTOR=Local
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+      - AIRFLOW_CONN_DESTINATION_POSTGRES=postgres://postgres:secret@destination_postgres:5432/destination_db
+      - AIRFLOW__CORE__FERNET_KEY=plIipb9RU3-3wJ1UNaAtqVNJrqFEks1-dGbJM34EW7U=
+      - AIRFLOW__API__SECRET_KEY=secret 
+      - AIRFLOW__WEBSERVER__SECRET_KEY=secret
+      - AIRFLOW_WWW_USER_USERNAME=airflow
+      - AIRFLOW_WWW_USER_PASSWORD=password
+    command: scheduler
+
+# define networks for the containers to use 
+networks:
+  elt_network:
+    driver: bridge
+    name: elt_network   
+

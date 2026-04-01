@@ -1,0 +1,30 @@
+[0m14:20:11.030865 [debug] [MainThread]: Sending event: {'category': 'dbt', 'action': 'invocation', 'label': 'start', 'context': [<snowplow_tracker.self_describing_json.SelfDescribingJson object at 0x00000205EA11BE30>, <snowplow_tracker.self_describing_json.SelfDescribingJson object at 0x00000205EA624440>, <snowplow_tracker.self_describing_json.SelfDescribingJson object at 0x00000205EA4197C0>]}
+
+
+============================== 14:20:11.037531 | c8318487-039a-4bf2-8308-496a07b5b38c ==============================
+[0m14:20:11.037531 [info ] [MainThread]: Running with dbt=1.11.7
+[0m14:20:11.038532 [debug] [MainThread]: running dbt with arguments {'version_check': 'True', 'no_print': 'None', 'static_parser': 'True', 'target_path': 'None', 'warn_error_options': 'WarnErrorOptionsV2(error=[], warn=[], silence=[])', 'printer_width': '80', 'write_json': 'True', 'empty': 'None', 'log_cache_events': 'False', 'introspect': 'True', 'cache_selected_only': 'False', 'log_format': 'default', 'debug': 'False', 'fail_fast': 'False', 'profiles_dir': 'C:\\Users\\grego\\.dbt', 'send_anonymous_usage_stats': 'True', 'quiet': 'False', 'warn_error': 'None', 'partial_parse': 'True', 'indirect_selection': 'eager', 'invocation_command': 'dbt init', 'use_colors': 'True', 'use_experimental_parser': 'False', 'log_path': 'logs'}
+[0m14:20:11.059724 [info ] [MainThread]: Creating dbt configuration folder at C:\Users\grego\.dbt
+[0m14:20:34.275781 [debug] [MainThread]: Starter project path: C:\Users\grego\AppData\Roaming\Python\Python312\site-packages\dbt\include\starter_project
+[0m14:20:34.312009 [info ] [MainThread]: 
+Your new dbt project "custom_postgres" was created!
+
+For more information on how to configure the profiles.yml file,
+please consult the dbt documentation here:
+
+  https://docs.getdbt.com/docs/configure-your-profile
+
+One more thing:
+
+Need help? Don't hesitate to reach out to us via GitHub issues or on Slack:
+
+  https://community.getdbt.com/
+
+Happy modeling!
+
+[0m14:20:34.313018 [info ] [MainThread]: Setting up your profile.
+[0m14:50:55.459948 [info ] [MainThread]: Profile custom_postgres written to C:\Users\grego\.dbt\profiles.yml using target's profile_template.yml and your supplied values. Run 'dbt debug' to validate the connection.
+[0m14:50:55.461949 [debug] [MainThread]: Command `dbt init` succeeded at 14:50:55.460947 after 1844.57 seconds
+[0m14:50:55.461949 [debug] [MainThread]: Sending event: {'category': 'dbt', 'action': 'invocation', 'label': 'end', 'context': [<snowplow_tracker.self_describing_json.SelfDescribingJson object at 0x00000205E9BF0290>, <snowplow_tracker.self_describing_json.SelfDescribingJson object at 0x00000205EA2F1340>, <snowplow_tracker.self_describing_json.SelfDescribingJson object at 0x00000205EAC58F20>]}
+[0m14:50:55.462456 [debug] [MainThread]: Flushing usage events
+[0m14:50:56.480097 [debug] [MainThread]: An error was encountered while trying to flush usage events
